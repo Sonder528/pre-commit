@@ -6,6 +6,8 @@ import sys
 from collections.abc import Mapping
 
 from pre_commit.errors import FatalError
+from pre_commit.errors import InsideGitDirectoryError
+from pre_commit.errors import InvalidGitRepositoryError
 from pre_commit.util import CalledProcessError
 from pre_commit.util import cmd_output
 from pre_commit.util import cmd_output_b
@@ -61,15 +63,9 @@ def get_root() -> str:
             'git', 'rev-parse', '--is-inside-git-dir',
         )[1].strip()
     except CalledProcessError:
-        raise FatalError(
-            'git failed. Is it installed, and are you in a Git repository '
-            'directory?',
-        )
+        raise InvalidGitRepositoryError('.')
     if inside_git_dir != 'false':
-        raise FatalError(
-            'git toplevel unexpectedly empty! make sure you are not '
-            'inside the `.git` directory of your repository.',
-        )
+        raise InsideGitDirectoryError(os.path.abspath('.'))
     return root
 
 

@@ -16,7 +16,9 @@ from identify.identify import ALL_TAGS
 
 import pre_commit.constants as C
 from pre_commit.all_languages import language_names
+from pre_commit.errors import ConfigFileNotFoundError
 from pre_commit.errors import FatalError
+from pre_commit.errors import ManifestFileNotFoundError
 from pre_commit.yaml import yaml_load
 
 logger = logging.getLogger('pre_commit')
@@ -279,12 +281,19 @@ def _load_manifest_forward_compat(contents: str) -> object:
         return obj
 
 
-load_manifest = functools.partial(
-    cfgv.load_from_filename,
-    schema=MANIFEST_SCHEMA,
-    load_strategy=_load_manifest_forward_compat,
-    exc_tp=InvalidManifestError,
-)
+def _check_file_exists(filename: str, exc_type: type[Exception]) -> None:
+    if not os.path.isfile(filename):
+        raise exc_type(filename)
+
+
+def load_manifest(filename: str) -> Any:
+    _check_file_exists(filename, ManifestFileNotFoundError)
+    return cfgv.load_from_filename(
+        filename,
+        schema=MANIFEST_SCHEMA,
+        load_strategy=_load_manifest_forward_compat,
+        exc_tp=InvalidManifestError,
+    )
 
 
 LOCAL = 'local'
@@ -543,9 +552,11 @@ class InvalidConfigError(FatalError):
     pass
 
 
-load_config = functools.partial(
-    cfgv.load_from_filename,
-    schema=CONFIG_SCHEMA,
-    load_strategy=yaml_load,
-    exc_tp=InvalidConfigError,
-)
+def load_config(filename: str) -> Any:
+    _check_file_exists(filename, ConfigFileNotFoundError)
+    return cfgv.load_from_filename(
+        filename,
+        schema=CONFIG_SCHEMA,
+        load_strategy=yaml_load,
+        exc_tp=InvalidConfigError,
+    )
