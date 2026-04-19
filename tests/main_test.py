@@ -221,11 +221,9 @@ def test_expected_fatal_error_no_git_repo(in_tmpdir, cap_out, mock_store_dir):
         main.main([])
     log_file = os.path.join(mock_store_dir, 'pre-commit.log')
     cap_out_lines = cap_out.get().splitlines()
-    assert (
-        cap_out_lines[-2] ==
-        'An error has occurred: FatalError: git failed. '
-        'Is it installed, and are you in a Git repository directory?'
-    )
+    assert 'An error has occurred:' in cap_out_lines[-2]
+    assert 'InvalidGitRepositoryError' in cap_out_lines[-2]
+    assert 'Not a git repository' in cap_out_lines[-2]
     assert cap_out_lines[-1] == f'Check the log at {log_file}'
 
 

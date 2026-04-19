@@ -5,7 +5,9 @@ import os.path
 import pytest
 
 from pre_commit import git
-from pre_commit.error_handler import FatalError
+from pre_commit.errors import FatalError
+from pre_commit.errors import InsideGitDirectoryError
+from pre_commit.errors import InvalidGitRepositoryError
 from pre_commit.util import cmd_output
 from testing.util import git_commit
 
@@ -23,21 +25,36 @@ def test_get_root_deeper(in_git_dir):
 
 def test_get_root_in_git_sub_dir(in_git_dir):
     expected = os.path.normcase(in_git_dir.strpath)
-    with pytest.raises(FatalError):
+    with pytest.raises(InsideGitDirectoryError):
         with in_git_dir.join('.git/objects').ensure_dir().as_cwd():
             assert os.path.normcase(git.get_root()) == expected
 
 
 def test_get_root_not_in_working_dir(in_git_dir):
     expected = os.path.normcase(in_git_dir.strpath)
-    with pytest.raises(FatalError):
+    with pytest.raises(InvalidGitRepositoryError):
         with in_git_dir.join('..').ensure_dir().as_cwd():
             assert os.path.normcase(git.get_root()) == expected
 
 
 def test_in_exactly_dot_git(in_git_dir):
-    with in_git_dir.join('.git').as_cwd(), pytest.raises(FatalError):
+    with in_git_dir.join('.git').as_cwd(), pytest.raises(InsideGitDirectoryError):
         git.get_root()
+
+
+def test_invalid_git_repository_error_message(in_tmpdir):
+    with pytest.raises(InvalidGitRepositoryError) as excinfo:
+        git.get_root()
+    assert 'Not a git repository' in str(excinfo.value)
+    assert 'git init' in str(excinfo.value)
+
+
+def test_inside_git_directory_error_message(in_git_dir):
+    with in_git_dir.join('.git').as_cwd():
+        with pytest.raises(InsideGitDirectoryError) as excinfo:
+            git.get_root()
+    assert 'Cannot operate inside the .git directory' in str(excinfo.value)
+    assert 'working tree directory' in str(excinfo.value)
 
 
 def test_get_root_bare_worktree(tmpdir):
