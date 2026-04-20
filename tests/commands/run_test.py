@@ -1350,3 +1350,147 @@ def test_global_and_hook_level_filters_consistency(some_filenames):
     assert 'pre_commit/git.py' in global_filtered
     assert 'pre_commit/git.py' not in hook_filtered
     assert 'pre_commit/main.py' in hook_filtered
+
+
+def test_invalid_regex_error_message():
+    import re
+    from pre_commit.errors import InvalidRegexError
+
+    pattern = r'[invalid'
+    original_error = re.error('unterminated character set')
+    error = InvalidRegexError(pattern, original_error, 'test context')
+
+    assert pattern in str(error)
+    assert 'test context' in str(error)
+    assert 'unterminated character set' in str(error)
+
+
+def test_invalid_regex_error_without_context():
+    import re
+    from pre_commit.errors import InvalidRegexError
+
+    pattern = r'[invalid'
+    original_error = re.error('unterminated character set')
+    error = InvalidRegexError(pattern, original_error)
+
+    assert pattern in str(error)
+    assert 'unterminated character set' in str(error)
+
+
+def test_compile_regex_valid():
+    from pre_commit.commands.run import _compile_regex
+
+    pattern = r'\.py$'
+    result = _compile_regex(pattern)
+    assert result.search('test.py') is not None
+    assert result.search('test.txt') is None
+
+
+def test_compile_regex_invalid():
+    from pre_commit.commands.run import _compile_regex
+    from pre_commit.errors import InvalidRegexError
+
+    pattern = r'[invalid'
+    with pytest.raises(InvalidRegexError) as excinfo:
+        _compile_regex(pattern)
+
+    assert pattern in str(excinfo.value)
+    assert 'include pattern' not in str(excinfo.value)
+
+
+def test_compile_regex_with_context():
+    from pre_commit.commands.run import _compile_regex
+    from pre_commit.errors import InvalidRegexError
+
+    pattern = r'[invalid'
+    with pytest.raises(InvalidRegexError) as excinfo:
+        _compile_regex(pattern, 'hook my_hook')
+
+    assert pattern in str(excinfo.value)
+    assert 'hook my_hook' in str(excinfo.value)
+
+
+def test_filter_by_include_exclude_with_context():
+    from pre_commit.commands.run import filter_by_include_exclude
+    from pre_commit.errors import InvalidRegexError
+
+    filenames = ['test.py', 'test.txt']
+    with pytest.raises(InvalidRegexError) as excinfo:
+        list(filter_by_include_exclude(filenames, r'[invalid', '^$', context='test'))
+
+    assert 'test include pattern' in str(excinfo.value)
+
+
+def test_filter_by_include_exclude_invalid_exclude():
+    from pre_commit.commands.run import filter_by_include_exclude
+    from pre_commit.errors import InvalidRegexError
+
+    filenames = ['test.py', 'test.txt']
+    with pytest.raises(InvalidRegexError) as excinfo:
+        list(filter_by_include_exclude(filenames, '', r'[invalid', context='test'))
+
+    assert 'test exclude pattern' in str(excinfo.value)
+
+
+def test_exclude_matches_any_invalid_include():
+    from pre_commit.meta_hooks.check_useless_excludes import exclude_matches_any
+    from pre_commit.errors import InvalidRegexError
+
+    filenames = ['test.py', 'test.txt']
+    with pytest.raises(InvalidRegexError):
+        exclude_matches_any(filenames, r'[invalid', r'\.txt$')
+
+
+def test_exclude_matches_any_invalid_exclude():
+    from pre_commit.meta_hooks.check_useless_excludes import exclude_matches_any
+    from pre_commit.errors import InvalidRegexError
+
+    filenames = ['test.py', 'test.txt']
+    with pytest.raises(InvalidRegexError):
+        exclude_matches_any(filenames, '', r'[invalid')
+
+
+def test_normalize_filenames_generator():
+    from pre_commit.commands.run import normalize_filenames
+
+    filenames = ['a.py', 'b.py', 'c.py']
+    result = normalize_filenames(filenames)
+
+    from collections.abc import Generator
+    assert isinstance(result, Generator)
+    assert list(result) == ['a.py', 'b.py', 'c.py']
+
+
+def test_classifier_from_config_with_nonexistent_files():
+    from pre_commit.commands.run import Classifier
+
+    with mock.patch.object(os.path, 'lexists', return_value=True):
+        filenames = ['existing.py', 'also_existing.py']
+        classifier = Classifier.from_config(filenames, '', '^$')
+
+        assert len(classifier.filenames) == 2
+        assert 'existing.py' in classifier.filenames
+        assert 'also_existing.py' in classifier.filenames
+
+
+def test_classifier_filenames_for_hook():
+    from pre_commit.commands.run import Classifier
+    from testing.auto_namedtuple import auto_namedtuple
+
+    with mock.patch.object(os.path, 'lexists', return_value=True):
+        with mock.patch('pre_commit.commands.run.tags_from_path', return_value={'file'}):
+            filenames = ['test.py', 'test.txt', 'another.py']
+            classifier = Classifier(filenames)
+
+            hook = auto_namedtuple(
+                files=r'\.py$',
+                exclude='^$',
+                types=['file'],
+                types_or=[],
+                exclude_types=[],
+            )
+
+            result = list(classifier.filenames_for_hook(hook))
+            assert 'test.py' in result
+            assert 'another.py' in result
+            assert 'test.txt' not in result
