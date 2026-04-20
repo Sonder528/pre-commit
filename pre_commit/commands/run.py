@@ -57,6 +57,12 @@ def _full_msg(
     return f'{start}{dots}{postfix}{end}\n'
 
 
+def normalize_filenames(filenames: Iterable[str]) -> Generator[str]:
+    if os.altsep == '/' and os.sep == '\\':
+        return (f.replace(os.sep, os.altsep) for f in filenames)
+    return (f for f in filenames)
+
+
 def filter_by_include_exclude(
         names: Iterable[str],
         include: str,
@@ -116,12 +122,7 @@ class Classifier:
             include: str,
             exclude: str,
     ) -> Classifier:
-        # on windows we normalize all filenames to use forward slashes
-        # this makes it easier to filter using the `files:` regex
-        # this also makes improperly quoted shell-based hooks work better
-        # see #1173
-        if os.altsep == '/' and os.sep == '\\':
-            filenames = (f.replace(os.sep, os.altsep) for f in filenames)
+        filenames = normalize_filenames(filenames)
         filenames = filter_by_include_exclude(filenames, include, exclude)
         return Classifier(filenames)
 
