@@ -22,6 +22,7 @@ from pre_commit import git
 from pre_commit import output
 from pre_commit.all_languages import languages
 from pre_commit.clientlib import load_config
+from pre_commit.errors import InvalidRegexError
 from pre_commit.hook import Hook
 from pre_commit.repository import all_hooks
 from pre_commit.repository import install_hook_envs
@@ -31,6 +32,13 @@ from pre_commit.util import cmd_output_b
 
 
 logger = logging.getLogger('pre_commit')
+
+
+def _compile_regex(pattern: str, context: str = '') -> re.Pattern[str]:
+    try:
+        return re.compile(pattern)
+    except re.error as e:
+        raise InvalidRegexError(pattern, e, context) from e
 
 
 def _len_cjk(msg: str) -> int:
@@ -67,8 +75,11 @@ def filter_by_include_exclude(
         names: Iterable[str],
         include: str,
         exclude: str,
+        *,
+        context: str = '',
 ) -> Generator[str]:
-    include_re, exclude_re = re.compile(include), re.compile(exclude)
+    include_re = _compile_regex(include, f'{context} include pattern' if context else 'include pattern')
+    exclude_re = _compile_regex(exclude, f'{context} exclude pattern' if context else 'exclude pattern')
     return (
         filename for filename in names
         if include_re.search(filename)
