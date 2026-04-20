@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import re
 from collections.abc import Iterable
 from collections.abc import Sequence
 
@@ -11,7 +10,9 @@ import pre_commit.constants as C
 from pre_commit import git
 from pre_commit.clientlib import load_config
 from pre_commit.clientlib import MANIFEST_HOOK_DICT
+from pre_commit.commands.run import filter_by_include_exclude
 from pre_commit.commands.run import Classifier
+from pre_commit.commands.run import normalize_filenames
 
 
 def exclude_matches_any(
@@ -21,23 +22,23 @@ def exclude_matches_any(
 ) -> bool:
     if exclude == '^$':
         return True
-    include_re, exclude_re = re.compile(include), re.compile(exclude)
-    for filename in filenames:
-        if include_re.search(filename) and exclude_re.search(filename):
-            return True
-    return False
+    filenames = list(filenames)
+    matching_include = list(filter_by_include_exclude(filenames, include, '^$'))
+    matching_exclude = list(filter_by_include_exclude(matching_include, '', exclude))
+    return len(matching_include) > len(matching_exclude)
 
 
 def check_useless_excludes(config_file: str) -> int:
     config = load_config(config_file)
     filenames = git.get_all_files()
+    normalized_filenames = list(normalize_filenames(filenames))
     classifier = Classifier.from_config(
         filenames, config['files'], config['exclude'],
     )
     retv = 0
 
     exclude = config['exclude']
-    if not exclude_matches_any(filenames, '', exclude):
+    if not exclude_matches_any(normalized_filenames, '', exclude):
         print(
             f'The global exclude pattern {exclude!r} does not match any files',
         )

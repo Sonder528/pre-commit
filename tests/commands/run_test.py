@@ -19,6 +19,7 @@ from pre_commit.commands.run import _has_unmerged_paths
 from pre_commit.commands.run import _start_msg
 from pre_commit.commands.run import Classifier
 from pre_commit.commands.run import filter_by_include_exclude
+from pre_commit.commands.run import normalize_filenames
 from pre_commit.commands.run import run
 from pre_commit.util import cmd_output
 from pre_commit.util import make_executable
@@ -1246,3 +1247,106 @@ def test_pre_commit_env_variable_set(cap_out, store, repo_with_passing_hook):
         cap_out, store, repo_with_passing_hook, args, environ,
     )
     assert environ['PRE_COMMIT'] == '1'
+
+
+def test_normalize_filenames_non_windows():
+    with mock.patch.object(os, 'altsep', None):
+        with mock.patch.object(os, 'sep', '/'):
+            filenames = ['path/to/file.py', 'another/path.py']
+            result = list(normalize_filenames(filenames))
+            assert result == ['path/to/file.py', 'another/path.py']
+
+
+def test_normalize_filenames_windows():
+    with mock.patch.object(os, 'altsep', '/'):
+        with mock.patch.object(os, 'sep', '\\'):
+            filenames = ['path\\to\\file.py', 'another\\path.py']
+            result = list(normalize_filenames(filenames))
+            assert result == ['path/to/file.py', 'another/path.py']
+
+
+def test_normalize_filenames_empty():
+    result = list(normalize_filenames([]))
+    assert result == []
+
+
+def test_filter_by_include_exclude_and_exclude_matches_any_consistency(some_filenames):
+    from pre_commit.meta_hooks.check_useless_excludes import exclude_matches_any
+
+    include = r'\.py$'
+    exclude = r'git\.py$'
+
+    filtered = list(filter_by_include_exclude(some_filenames, include, exclude))
+    has_exclude_match = exclude_matches_any(some_filenames, include, exclude)
+
+    all_matching_include = list(filter_by_include_exclude(some_filenames, include, '^$'))
+    expected_has_exclude = len(all_matching_include) > len(filtered)
+
+    assert has_exclude_match == expected_has_exclude
+
+    if has_exclude_match:
+        assert 'pre_commit/git.py' not in filtered
+        assert 'pre_commit/main.py' in filtered
+
+
+def test_exclude_matches_any_no_match():
+    from pre_commit.meta_hooks.check_useless_excludes import exclude_matches_any
+
+    filenames = ['file1.py', 'file2.py', 'file3.txt']
+    include = ''
+    exclude = r'nonexistent'
+
+    result = exclude_matches_any(filenames, include, exclude)
+    assert result is False
+
+
+def test_exclude_matches_any_with_match():
+    from pre_commit.meta_hooks.check_useless_excludes import exclude_matches_any
+
+    filenames = ['file1.py', 'file2.py', 'file3.txt']
+    include = ''
+    exclude = r'\.txt$'
+
+    result = exclude_matches_any(filenames, include, exclude)
+    assert result is True
+
+
+def test_exclude_matches_any_default_exclude():
+    from pre_commit.meta_hooks.check_useless_excludes import exclude_matches_any
+
+    filenames = ['file1.py', 'file2.py']
+    include = ''
+    exclude = '^$'
+
+    result = exclude_matches_any(filenames, include, exclude)
+    assert result is True
+
+
+def test_classifier_from_config_uses_normalize_filenames():
+    with mock.patch.object(os.path, 'lexists', return_value=True):
+        with mock.patch.object(os, 'altsep', '/'):
+            with mock.patch.object(os, 'sep', '\\'):
+                filenames = ['path\\to\\test.py', 'another\\file.py']
+                classifier = Classifier.from_config(filenames, '', '^$')
+                assert 'path/to/test.py' in classifier.filenames
+                assert 'another/file.py' in classifier.filenames
+
+
+def test_global_and_hook_level_filters_consistency(some_filenames):
+    global_include = ''
+    global_exclude = r'\.yaml$'
+
+    hook_include = r'\.py$'
+    hook_exclude = r'git\.py$'
+
+    global_filtered = list(filter_by_include_exclude(
+        some_filenames, global_include, global_exclude,
+    ))
+    hook_filtered = list(filter_by_include_exclude(
+        global_filtered, hook_include, hook_exclude,
+    ))
+
+    assert '.pre-commit-hooks.yaml' not in global_filtered
+    assert 'pre_commit/git.py' in global_filtered
+    assert 'pre_commit/git.py' not in hook_filtered
+    assert 'pre_commit/main.py' in hook_filtered
