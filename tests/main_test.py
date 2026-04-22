@@ -220,10 +220,12 @@ def test_expected_fatal_error_no_git_repo(in_tmpdir, cap_out, mock_store_dir):
     with pytest.raises(SystemExit):
         main.main([])
     log_file = os.path.join(mock_store_dir, 'pre-commit.log')
-    cap_out_lines = cap_out.get().splitlines()
-    assert 'An error has occurred:' in cap_out_lines[-2]
-    assert 'InvalidGitRepositoryError' in cap_out_lines[-2]
-    assert 'Not a git repository' in cap_out_lines[-2]
+    cap_out_str = cap_out.get()
+    cap_out_lines = cap_out_str.splitlines()
+    assert 'An error has occurred:' in cap_out_str
+    assert 'InvalidGitRepositoryError' in cap_out_str
+    assert 'Not a git repository' in cap_out_str
+    assert 'git init' in cap_out_str
     assert cap_out_lines[-1] == f'Check the log at {log_file}'
 
 
